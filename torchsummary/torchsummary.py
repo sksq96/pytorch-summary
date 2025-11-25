@@ -21,6 +21,17 @@ def extract_shapes(x):
 
     return shapes
 
+def format_shapes(layer_name, shapes, nb_params, width):
+    lines = []
+    for i, s in enumerate(shapes):
+        if i == 0:
+            line = "{:>{w1}}  {:>25} {:>15}".format(layer_name, '[' + str(s) + (',' if len(shapes) > 1 else ']'), nb_params, w1=width)
+        elif i == len(shapes) - 1:
+            line = "{:>{w1}}  {:>25} {:>15}".format('', str(s) + ']', '', w1=width)
+        else:
+            line = "{:>{w1}}  {:>25} {:>15}".format('', str(s) + ',', '', w1=width)
+        lines.append(line)
+    return "\n".join(lines)
 
 def summary(model, input_size, batch_size=-1, device=torch.device('cuda:0'), dtypes=None):
     result, params_info = summary_string(
@@ -93,11 +104,9 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
     trainable_params = 0
     for layer in summary:
         # input_shape, output_shape, trainable, nb_params
-        line_new = "{:>20}  {:>25} {:>15}".format(
-            layer,
-            str(summary[layer]["output_shape"]),
-            "{0:,}".format(summary[layer]["nb_params"]),
-        )
+        shapes = summary[layer]["output_shape"]
+        line_new = format_shapes(layer, shapes, summary[layer]["nb_params"], max_layer_len)
+
         total_params += summary[layer]["nb_params"]
 
         for shape in summary[layer]["output_shape"]:
