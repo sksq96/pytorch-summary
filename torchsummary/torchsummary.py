@@ -5,6 +5,22 @@ from torch.autograd import Variable
 from collections import OrderedDict
 import numpy as np
 
+def extract_shapes(x):
+    """Extract all tensor shapes from nested structures."""
+    shapes = []
+
+    if torch.is_tensor(x):
+        shapes.append(list(x.size()))
+    elif isinstance(x, dict):
+        for v in x.values():
+            shapes.extend(extract_shapes(v))
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            shapes.extend(extract_shapes(v))
+    # ignore other types (ints, strings, None, etc.)
+
+    return shapes
+
 
 def summary(model, input_size, batch_size=-1, device=torch.device('cuda:0'), dtypes=None):
     result, params_info = summary_string(
@@ -27,15 +43,8 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
 
             m_key = "%s-%i" % (class_name, module_idx + 1)
             summary[m_key] = OrderedDict()
-            summary[m_key]["input_shape"] = list(input[0].size())
-            summary[m_key]["input_shape"][0] = batch_size
-            if isinstance(output, (list, tuple)):
-                summary[m_key]["output_shape"] = [
-                    [-1] + list(o.size())[1:] for o in output
-                ]
-            else:
-                summary[m_key]["output_shape"] = list(output.size())
-                summary[m_key]["output_shape"][0] = batch_size
+            summary[m_key]["input_shape"] = extract_shapes(input)
+            summary[m_key]["output_shape"] = extract_shapes(output)
 
             params = 0
             if hasattr(module, "weight") and hasattr(module.weight, "size"):
@@ -91,7 +100,9 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
         )
         total_params += summary[layer]["nb_params"]
 
-        total_output += np.prod(summary[layer]["output_shape"])
+        for shape in summary[layer]["output_shape"]:
+            total_output += np.prod(shape)
+
         if "trainable" in summary[layer]:
             if summary[layer]["trainable"] == True:
                 trainable_params += summary[layer]["nb_params"]
