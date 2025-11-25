@@ -94,11 +94,13 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
     for h in hooks:
         h.remove()
 
-    summary_str += "----------------------------------------------------------------" + "\n"
-    line_new = "{:>20}  {:>25} {:>15}".format(
-        "Layer (type)", "Output Shape", "Param #")
+    max_layer_len = max(len(layer) for layer in summary)
+
+    summary_str += "-" * (max_layer_len + 43) + "\n"
+    line_new = "{:>{w1}}  {:>25} {:>15}".format(
+        "Layer (type)", "Output Shape", "Param #", w1=max_layer_len)
     summary_str += line_new + "\n"
-    summary_str += "================================================================" + "\n"
+    summary_str += "=" * (max_layer_len + 43) + "\n"
     total_params = 0
     total_output = 0
     trainable_params = 0
@@ -125,16 +127,16 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
     total_params_size = abs(total_params * 4. / (1024 ** 2.))
     total_size = total_params_size + total_output_size + total_input_size
 
-    summary_str += "================================================================" + "\n"
+    summary_str += "="*(max_layer_len + 43) + "\n"
     summary_str += "Total params: {0:,}".format(total_params) + "\n"
     summary_str += "Trainable params: {0:,}".format(trainable_params) + "\n"
     summary_str += "Non-trainable params: {0:,}".format(total_params -
                                                         trainable_params) + "\n"
-    summary_str += "----------------------------------------------------------------" + "\n"
+    summary_str += "-"*(max_layer_len + 43) + "\n"
     summary_str += "Input size (MB): %0.2f" % total_input_size + "\n"
     summary_str += "Forward/backward pass size (MB): %0.2f" % total_output_size + "\n"
     summary_str += "Params size (MB): %0.2f" % total_params_size + "\n"
     summary_str += "Estimated Total Size (MB): %0.2f" % total_size + "\n"
-    summary_str += "----------------------------------------------------------------" + "\n"
+    summary_str += "-"*(max_layer_len + 43) + "\n"
     # return summary
     return summary_str, (total_params, trainable_params)
