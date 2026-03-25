@@ -78,7 +78,7 @@ def summary_string(
 
     summary_str = ""
 
-    def register_hook(module):
+    def register_hook(module_name, module):
         def hook(module, input, output):
             class_name = str(module.__class__).split(".")[-1].split("'")[0]
             module_idx = len(summary)
@@ -96,8 +96,11 @@ def summary_string(
                 params += torch.prod(torch.LongTensor(list(module.bias.size())))
             summary[m_key]["nb_params"] = params
 
-        if not isinstance(module, nn.Sequential) and not isinstance(
-            module, nn.ModuleList
+        name_parts = module_name.split(".") if module_name else []
+        if (
+            not isinstance(module, nn.Sequential)
+            and not isinstance(module, nn.ModuleList)
+            and "parametrizations" not in name_parts
         ):
             hooks.append(module.register_forward_hook(hook))
 
@@ -116,7 +119,8 @@ def summary_string(
     hooks = []
 
     # register hook
-    model.apply(register_hook)
+    for module_name, module in model.named_modules():
+        register_hook(module_name, module)
 
     # make a forward pass
     # print(x.shape)
