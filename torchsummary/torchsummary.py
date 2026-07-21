@@ -4,7 +4,6 @@ from typing import Any, List
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.autograd import Variable
 
 
 def extract_shapes(x: Any) -> List[List[int]]:
@@ -61,6 +60,35 @@ def format_shapes(
     return "\n".join(lines)
 
 
+def should_register_hook(module_name: str, module: nn.Module) -> bool:
+    name_parts = module_name.split(".") if module_name else []
+    return (
+        not isinstance(module, nn.Sequential)
+        and not isinstance(module, nn.ModuleList)
+        and "parametrizations" not in name_parts
+    )
+
+
+def parameter_owner_name(parameter_name: str) -> str:
+    if parameter_name.startswith("parametrizations."):
+        return ""
+    if ".parametrizations." in parameter_name:
+        return parameter_name.split(".parametrizations.", 1)[0]
+    if "." in parameter_name:
+        return parameter_name.rsplit(".", 1)[0]
+    return ""
+
+
+def get_module_param_counts(model: nn.Module) -> dict:
+    module_param_counts = {}
+    for parameter_name, parameter in model.named_parameters():
+        owner_name = parameter_owner_name(parameter_name)
+        module_param_counts[owner_name] = (
+            module_param_counts.get(owner_name, 0) + int(parameter.numel())
+        )
+    return module_param_counts
+
+
 def summary(
     model, input_size, batch_size=-1, device=torch.device("cuda:0"), dtypes=None
 ):
@@ -73,10 +101,11 @@ def summary(
 def summary_string(
     model, input_size, batch_size=-1, device=torch.device("cuda:0"), dtypes=None
 ):
-    if dtypes == None:
+    if dtypes is None:
         dtypes = [torch.FloatTensor] * len(input_size)
 
     summary_str = ""
+    module_param_counts = get_module_param_counts(model)
 
     def register_hook(module_name, module):
         def hook(module, input, output):
@@ -88,20 +117,9 @@ def summary_string(
             summary[m_key]["input_shape"] = extract_shapes(input)
             summary[m_key]["output_shape"] = extract_shapes(output)
 
-            params = 0
-            if hasattr(module, "weight") and hasattr(module.weight, "size"):
-                params += torch.prod(torch.LongTensor(list(module.weight.size())))
-                summary[m_key]["trainable"] = module.weight.requires_grad
-            if hasattr(module, "bias") and hasattr(module.bias, "size"):
-                params += torch.prod(torch.LongTensor(list(module.bias.size())))
-            summary[m_key]["nb_params"] = params
+            summary[m_key]["nb_params"] = module_param_counts.get(module_name, 0)
 
-        name_parts = module_name.split(".") if module_name else []
-        if (
-            not isinstance(module, nn.Sequential)
-            and not isinstance(module, nn.ModuleList)
-            and "parametrizations" not in name_parts
-        ):
+        if should_register_hook(module_name, module):
             hooks.append(module.register_forward_hook(hook))
 
     # multiple inputs to the network
@@ -138,9 +156,7 @@ def summary_string(
     )
     summary_str += line_new + "\n"
     summary_str += "=" * (max_layer_len + 43) + "\n"
-    total_params = 0
     total_output = 0
-    trainable_params = 0
     for layer in summary:
         # input_shape, output_shape, trainable, nb_params
         shapes = summary[layer]["output_shape"]
@@ -148,15 +164,14 @@ def summary_string(
             layer, shapes, summary[layer]["nb_params"], max_layer_len
         )
 
-        total_params += summary[layer]["nb_params"]
-
         for shape in summary[layer]["output_shape"]:
             total_output += np.prod(shape)
-
-        if "trainable" in summary[layer]:
-            if summary[layer]["trainable"] == True:
-                trainable_params += summary[layer]["nb_params"]
         summary_str += line_new + "\n"
+
+    params = list(model.parameters())
+    total_params = sum(p.numel() for p in params)
+    trainable_params = sum(p.numel() for p in params if p.requires_grad)
+    frozen_params = total_params - trainable_params
 
     # assume 4 bytes/number (float on cuda).
     total_input_size = abs(
@@ -169,9 +184,7 @@ def summary_string(
     summary_str += "=" * (max_layer_len + 43) + "\n"
     summary_str += "Total params: {0:,}".format(total_params) + "\n"
     summary_str += "Trainable params: {0:,}".format(trainable_params) + "\n"
-    summary_str += (
-        "Non-trainable params: {0:,}".format(total_params - trainable_params) + "\n"
-    )
+    summary_str += "Non-trainable params: {0:,}".format(frozen_params) + "\n"
     summary_str += "-" * (max_layer_len + 43) + "\n"
     summary_str += "Input size (MB): %0.2f" % total_input_size + "\n"
     summary_str += "Forward/backward pass size (MB): %0.2f" % total_output_size + "\n"
