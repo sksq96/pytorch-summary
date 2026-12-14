@@ -66,13 +66,19 @@ def summary_string(model, input_size, batch_size=-1, device=torch.device('cuda:0
     # register hook
     model.apply(register_hook)
 
-    # make a forward pass
-    # print(x.shape)
-    model(*x)
-
-    # remove these hooks
-    for h in hooks:
-        h.remove()
+    training_states = {module: module.training for module in model.modules()}
+    model.eval()
+    try:
+        # make a forward pass
+        # print(x.shape)
+        with torch.no_grad():
+            model(*x)
+    finally:
+        for module, training in training_states.items():
+            module.train(training)
+        # remove these hooks
+        for h in hooks:
+            h.remove()
 
     summary_str += "----------------------------------------------------------------" + "\n"
     line_new = "{:>20}  {:>25} {:>15}".format(
